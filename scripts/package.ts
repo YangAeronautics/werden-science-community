@@ -5,12 +5,18 @@ const levels = ['deny', 'restrict', 'ask', 'allow']
 const builtins = new Set(['supervisor', 'literature', 'math', 'ideation', 'experiment', 'figures',
   'manuscript', 'patent', 'presentation', 'math-explorer', 'ideation-referee', 'audit-referee',
   'math-referee', 'topic-intake'].map(id => `werden-${id}`))
+const semver = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/
+const files = { agent: 'agent.werden-agent.zip', skill: 'skill.werden-skill.zip', plugin: 'plugin.werden-plugin.json' } as const
+type Kind = keyof typeof files
 
-export function packagePath(path: string) {
+export function packageKind(path: string): Kind | undefined {
   const parts = path.split('/')
-  return parts.length === 5 && parts[0] === 'packages' && safeId(parts[1]) && safeId(parts[2]) &&
-    parts[3].length <= 64 && !parts[3].split('-').slice(1).join('-').split('.').some(v => /^0\d+$/.test(v)) && /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/.test(parts[3]) &&
-    parts[4] === 'agent.werden-agent.zip'
+  if (parts.length !== 5 || parts[0] !== 'packages' || !safeId(parts[1]) || !safeId(parts[2]) ||
+      parts[3].length > 64 || !semver.test(parts[3]) || parts[3].split('-').slice(1).join('-').split('.').some(v => /^0\d+$/.test(v))) return undefined
+  return (Object.keys(files) as Kind[]).find(kind => files[kind] === parts[4])
+}
+export function packagePath(path: string) {
+  return packageKind(path) !== undefined
 }
 
 // A screening aid, not proof that prose is safe. Do not print matched text in CI.
@@ -18,13 +24,13 @@ const secretPatterns = [
   /\b(?:sk-[a-z0-9_-]{12,}|gh[pousr]_[a-z0-9]{16,}|github_pat_[a-z0-9_]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}|xox[baprs]-[\w-]{10,})/i,
   /-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----|\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}/,
   /\b(?:bearer|basic)\s+[\w.~+/=-]{8,}/i,
-  /\b(?:api[_-]?key|(?:access[_-]?|refresh[_-]?)?token|(?:client[_-]?)?secret|private[_-]?key|passw(?:or)?d|authorization|cookie)['"]?\s*[:=]\s*['"]?[^\s'"{},]{3,}/i,
+  /\b(?:api[_-]?key|(?:access[_-]?|refresh[_-]?)?token|(?:client[_-]?)?secret|private[_-]?key|passw(?:or)?d|authorization|cookie)['"]?\s*[:=]\s*['"]?[^\s'"`,]{3,}/i,
   /:\/\/[^\s/@:]{1,128}:[^\s/@]+@/,
 ]
 function screen(text: string) {
   ensure(text.split('\n').every(line => line.length <= 16384) && text.isWellFormed() && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(text), 'UNSAFE_TEXT')
   ensure(!secretPatterns.some(re => re.test(text)), 'SECRET_FOUND')
-  ensure(!/(?:\b[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|private|var|tmp)\/)/.test(text), 'PRIVATE_PATH_FOUND')
+  ensure(!/(?:\b[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|private|var|tmp)\/|~\/|\.werden[\\/])/i.test(text), 'PRIVATE_PATH_FOUND')
   ensure(!/(?:^\s*#!|<\s*(?:script|iframe|object|embed|svg)\b|\b(?:javascript|vbscript|data):\s*(?:text\/html|application\/|[^\s])|(?:```|~~~)\s*(?:bash|sh|powershell|pwsh|js|javascript|ts|typescript|python|cmd)\b)/im.test(text), 'EXECUTABLE_CONTENT')
 }
 
@@ -73,6 +79,10 @@ function shape(value: unknown, required: string, optional = ''): asserts value i
 function text(value: unknown): asserts value is string {
   ensure(typeof value === 'string' && value.trim().length > 0, 'INVALID_TEXT')
 }
+function label(value: unknown, max: number): asserts value is string {
+  text(value)
+  ensure(value.length <= max && value.trim() === value && value.isWellFormed() && !/[\p{Cc}\p{Cs}\p{Bidi_Control}]/u.test(value), 'INVALID_LABEL')
+}
 function strings(value: unknown): asserts value is string[] {
   ensure(Array.isArray(value), 'INVALID_LIST')
   for (const item of value) text(item)
@@ -87,12 +97,17 @@ function safePermission(value: unknown) {
   ensure(rank < levels.indexOf('allow'), 'UNSAFE_PERMISSIONS')
   return rank
 }
+function location(path: string) {
+  const [prefix, publisher, slug, version] = path.split('/')
+  ensure(prefix === 'packages' && publisher && slug && version, 'INVALID_PACKAGE_PATH')
+  return { publisher, slug, version }
+}
 
 function manifest(data: Buffer, path: string) {
   const m = parse(data)
   shape(m, 'schemaVersion id kind name version publisher license description entryAgentId artifacts compatibility dependencies permissions provenance')
   shape(m.publisher, 'id displayName')
-  const [, publisher, slug, version] = path.split('/')
+  const { publisher, slug, version } = location(path)
   ensure(m.schemaVersion === 'werden-agent-bundle.v1' && (m.kind === 'agent' || m.kind === 'bundle'), 'INVALID_SCHEMA')
   ensure(m.id === `community/${publisher}/${slug}` && m.publisher.id === publisher && m.version === version, 'PACKAGE_PATH_MISMATCH')
   ensure(typeof m.license === 'string' && licenses.includes(m.license), 'INVALID_LICENSE')
@@ -162,8 +177,7 @@ function validateAgent(bytes: Buffer, path: string, m: ReturnType<typeof manifes
   return { skills: agent.skills, plugins: agent.plugins, write: Math.max(level(p.default), ...Object.values(p.overrides).map(level)) }
 }
 
-export function inspectPackage(path: string, zip: Buffer) {
-  ensure(packagePath(path), 'INVALID_PACKAGE_PATH')
+function inspectAgent(path: string, zip: Buffer) {
   const files = readArchive(zip)
   const m = manifest(files.get('manifest.json')!, path)
   files.delete('manifest.json')
@@ -189,5 +203,83 @@ export function inspectPackage(path: string, zip: Buffer) {
   for (const key of ['skills','plugins'] as const) {
     ensure(JSON.stringify([...new Set(agents.flatMap(a => a[key]))].sort()) === JSON.stringify(m[key]), 'DEPENDENCY_MISMATCH')
   }
-  return { ...m.item, sha256: sha256(zip), bytes: zip.length, path }
+  return { kind: 'agent', ...m.item, sha256: sha256(zip), bytes: zip.length, path }
+}
+
+function inspectSkill(path: string, zip: Buffer) {
+  const { publisher, slug, version } = location(path)
+  const files = readArchive(zip)
+  const raw = parse(files.get('manifest.json')!)
+  shape(raw, 'schemaVersion id name version publisher license description artifact compatibility provenance')
+  shape(raw.publisher, 'id displayName')
+  shape(raw.artifact, 'path bytes sha256')
+  shape(raw.compatibility, 'runtimes')
+  shape(raw.provenance, 'source')
+  ensure(raw.schemaVersion === 'werden-skill.v1' && safeId(raw.id) && raw.id === slug && raw.publisher.id === publisher && raw.version === version, 'INVALID_SKILL_MANIFEST')
+  ensure(typeof raw.license === 'string' && licenses.includes(raw.license), 'INVALID_LICENSE')
+  label(raw.name, 256); label(raw.description, 4096); label(raw.publisher.displayName, 160)
+  ensure(raw.publisher.displayName.trim() === raw.publisher.displayName && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(publisher), 'INVALID_LABEL')
+  ensure(raw.artifact.path === 'SKILL.md' && JSON.stringify(raw.compatibility.runtimes) === '["dsh-native"]' && raw.provenance.source === 'local', 'INVALID_SKILL_MANIFEST')
+  const target = `skills/${raw.id}/SKILL.md`
+  const body = files.get(target)
+  files.delete('manifest.json')
+  ensure(files.size === 1 && body && files.has(target), 'INVALID_SKILL_FILES')
+  files.delete(target)
+  ensure(files.size === 0, 'UNLISTED_ARTIFACT')
+  ensure(body.length === raw.artifact.bytes && body.length <= 65536 && sha256(body) === raw.artifact.sha256, 'ARTIFACT_MISMATCH')
+  const content = utf8(body)
+  text(content); screen(content)
+  const header = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/u.exec(content)
+  ensure(header?.[1] && content.slice(header[0].length).trim(), 'INVALID_SKILL')
+  const fields = new Map<string, string>()
+  for (const line of header[1].split(/\r?\n/)) {
+    const field = /^(name|description|license|version|when-to-use|disable-model-invocation|user-invocable): +(.+)$/u.exec(line)
+    ensure(field?.[1] && field[2] && !fields.has(field[1]), 'INVALID_SKILL_FRONTMATTER')
+    fields.set(field[1], field[2].trim())
+  }
+  ensure(fields.get('name') === raw.id && !!fields.get('description') && fields.get('description')!.length <= 1200 &&
+    (fields.get('when-to-use') === undefined || (!!fields.get('when-to-use') && fields.get('when-to-use')!.length <= 1200)) &&
+    ['disable-model-invocation','user-invocable'].every(key => fields.get(key) === undefined || fields.get(key) === 'true' || fields.get(key) === 'false'), 'INVALID_SKILL_FRONTMATTER')
+  return { kind: 'skill', id: `community/${publisher}/${slug}`, version, name: raw.name, description: raw.description,
+    license: raw.license, publisher: raw.publisher.displayName, sha256: sha256(zip), bytes: zip.length, path }
+}
+
+function https(value: unknown) {
+  label(value, 512)
+  let parsed: URL
+  try { parsed = new URL(value) } catch { throw new RegistryError('INVALID_SOURCE_URL') }
+  const authority = value.slice('https://'.length).split('/')[0] ?? ''
+  ensure(parsed.protocol === 'https:' && !parsed.username && !parsed.password && !!parsed.hostname && !authority.includes('@') && !value.includes(' '), 'INVALID_SOURCE_URL')
+}
+function inspectPlugin(path: string, data: Buffer) {
+  const { publisher, slug, version } = location(path)
+  const m = parse(data)
+  shape(m, 'schemaVersion id name version publisher license description compatibility source permissions provenance')
+  shape(m.publisher, 'id displayName'); shape(m.compatibility, 'dsh'); shape(m.permissions, 'network subprocess credentials'); shape(m.provenance, 'source')
+  ensure(m.schemaVersion === 'werden-plugin.v1' && m.id === `community/${publisher}/${slug}` && m.publisher.id === publisher && m.version === version, 'INVALID_PLUGIN_MANIFEST')
+  ensure(safeId(publisher) && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(publisher) && typeof m.license === 'string' && licenses.includes(m.license), 'INVALID_PLUGIN_MANIFEST')
+  label(m.name, 256); label(m.description, 4096); label(m.publisher.displayName, 160); label(m.compatibility.dsh, 128)
+  ensure(m.provenance.source === 'local' && Array.isArray(m.permissions.credentials) && m.permissions.credentials.every(v => typeof v === 'string' && v.length <= 96) &&
+    ['none','allowlist','unrestricted'].includes(m.permissions.network) && typeof m.permissions.subprocess === 'boolean', 'INVALID_PLUGIN_MANIFEST')
+  if (m.source?.type === 'npm') {
+    shape(m.source, 'type package url')
+    ensure(typeof m.source.package === 'string' && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(m.source.package), 'INVALID_PLUGIN_SOURCE')
+    https(m.source.url)
+  } else if (m.source?.type === 'github') {
+    shape(m.source, 'type repository url')
+    ensure(typeof m.source.repository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(m.source.repository), 'INVALID_PLUGIN_SOURCE')
+    https(m.source.url)
+  } else throw new RegistryError('INVALID_PLUGIN_SOURCE')
+  return { kind: 'plugin', id: m.id, version, name: m.name, description: m.description, license: m.license,
+    publisher: m.publisher.displayName, sha256: sha256(data), bytes: data.length, path }
+}
+
+export function inspectPackage(path: string, bytes: Buffer) {
+  const kind = packageKind(path)
+  ensure(kind, 'INVALID_PACKAGE_PATH')
+  if (kind === 'plugin') {
+    ensure(bytes.length <= 32 * 1024, 'ARCHIVE_TOO_LARGE')
+    return inspectPlugin(path, bytes)
+  }
+  return kind === 'agent' ? inspectAgent(path, bytes) : inspectSkill(path, bytes)
 }

@@ -1,7 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "items": [
     {
+      "kind": "agent",
       "id": "community/yangaeronautics/werden-evidence-review",
       "version": "1.0.0",
       "name": "证据审阅员",
