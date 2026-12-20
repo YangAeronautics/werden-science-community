@@ -1,0 +1,11 @@
+{
+  "name": "werden-science-community",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "generate": "node scripts/registry.ts generate",
+    "check": "node scripts/registry.ts check",
+    "test": "node --test tests/*.spec.ts"
+  }
+}
