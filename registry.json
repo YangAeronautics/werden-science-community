@@ -2,6 +2,18 @@
   "schemaVersion": 2,
   "items": [
     {
+      "kind": "skill",
+      "id": "community/yangaeronautics/public-evidence-check",
+      "version": "1.0.0",
+      "name": "public-evidence-check",
+      "description": "仅依据用户提供的公开证据，逐条核对主张与出处，标注支持、矛盾或无法确认。",
+      "license": "MIT",
+      "publisher": "Werden Science Community",
+      "sha256": "abca5a1cc8fc1900602dffc25d6e1f0f3d7141664fda6f1da45f3a63fd59256e",
+      "bytes": 1264,
+      "path": "packages/yangaeronautics/public-evidence-check/1.0.0/skill.werden-skill.zip"
+    },
+    {
       "kind": "agent",
       "id": "community/yangaeronautics/werden-evidence-review",
       "version": "1.0.0",
