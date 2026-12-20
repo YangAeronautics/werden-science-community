@@ -1,4 +1,16 @@
 {
   "schemaVersion": 1,
-  "items": []
+  "items": [
+    {
+      "id": "community/yangaeronautics/werden-evidence-review",
+      "version": "1.0.0",
+      "name": "证据审阅员",
+      "description": "公开证据审阅",
+      "license": "MIT",
+      "publisher": "Werden Science Community",
+      "sha256": "db53ed0e29165379155b63d1d19def4c1b85493a591ea3c80dc51a7add05966b",
+      "bytes": 1454,
+      "path": "packages/yangaeronautics/werden-evidence-review/1.0.0/agent.werden-agent.zip"
+    }
+  ]
 }
