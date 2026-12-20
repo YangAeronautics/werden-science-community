@@ -1,8 +1,19 @@
 name: Community registry
 
-# Base workflow only. Never checkout a PR ref, import candidate code, or run package scripts.
+# PR checks are advisory. Maintainers independently dispatch this workflow on main.
+# Never accept a PR-provided workflow or a matching job name as review evidence.
 on:
-  pull_request_target:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Submission PR number'
+        required: true
+        type: string
+      head_sha:
+        description: 'Reviewed full PR head SHA (40 lowercase hex characters)'
+        required: true
+        type: string
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
 
@@ -11,27 +22,48 @@ permissions:
 
 jobs:
   validate:
-    name: Validate package additions
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Maintainer verification' || 'Advisory PR preflight' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: Read public Git objects; checkout only the trusted base
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
           GIT_TERMINAL_PROMPT: '0'
         shell: bash
         run: |
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+          else
+            test "$EVENT" = pull_request
+            echo 'Advisory only: submitters can modify a PR workflow.'
+          fi
           git init -q
           git remote add origin https://github.com/YangAeronautics/werden-science-community.git
-          git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
+          git fetch --quiet --no-tags --depth=1 origin refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$BASE_SHA"
           git checkout --quiet --detach "$BASE_SHA"
           git fetch --quiet --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
-          node scripts/registry.ts check-pr "$BASE_SHA" "$HEAD_SHA"
+          # Workflow maintenance is a separate review type. It must not change packages or the index.
+          if [[ "$EVENT" == pull_request ]] && git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- packages registry.json; then
+            git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- . ':!.github/workflows/registry.yml' ':!REVIEW.md'
+            node scripts/registry.ts check
+            node --test tests/*.spec.ts
+          else
+            node scripts/registry.ts check-pr "$BASE_SHA" "$HEAD_SHA"
+          fi
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$BASE_SHA"
+            test "$(git ls-remote --exit-code origin "refs/pull/$PR_NUMBER/head" | cut -f1)" = "$HEAD_SHA"
+            printf 'Submission PR #%s: base=%s head=%s\n' "$PR_NUMBER" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi

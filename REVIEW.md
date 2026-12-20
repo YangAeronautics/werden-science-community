@@ -26,4 +26,25 @@
 
 首次启用前由仓库管理员在 GitHub 配置 `main` 保护规则：仅 PR、要求最新基线和必需检查、至少一名独立审阅人及 CODEOWNER 批准、更新后撤销过期批准、最后推送人以外的批准、禁止强推与删除。确保有具写入权限的独立所有者能处理维护者自己的投稿；若不足，先完善治理再接收投稿。配置私密漏洞报告并确认检查实际绑定的提交和规则。仓库内文件本身**不能**启用或证明这些设置。
 
-工作流用 `pull_request_target` 读取受信基线，只有 `contents: read`，匿名获取公开仓库的基线和 PR Git 对象，不检出候选树，不安装依赖、不执行候选脚本，不写回分支。基线工具可用 `node scripts/registry.ts check-pr <base完整SHA> <head完整SHA>` 复核（两个对象均须在本地）。它比较两棵完整树，要求新增普通包文件及逐字节相符的索引；旧版本、其他路径和文件模式不可变。基线更新后需同步重跑。检查不验证外部评审、作者真实性、授权或内容无害，也不自动批准、发布或合并。
+## 两种检查的信任边界
+
+**投稿预检不是批准凭据。** `pull_request` 中的 `Advisory PR preflight` 仅用于向作者提供反馈。PR 可改写其工作流、作业名和结果；即使显示全绿也不能证明投稿合规。不要只按作业名配置或判定放行。涉及工作流、检查程序或政策的变更须另开维护 PR，由独立维护者逐行审查，不得夹带包或索引。预检对仅改本手册和工作流的维护 PR 运行基线自检，不能证明新流程可信。
+
+**每次投稿必须另行复核。** 先确认 `main` 指向已经审阅的基线。维护者在上游仓库 Actions → Community registry → Run workflow，分支明确选 `main`，输入投稿 PR 编号和本次审阅的完整 40 位 HEAD SHA。只认可来自上游仓库、`workflow_dispatch`、`refs/heads/main`、工作流提交与已审基线一致的运行；点开运行详情确认实际工作流来源、成功的 `Maintainer verification` 和摘要中的 PR、base、head。该运行关联主分支而不是 PR 检查，不会替代人工审批。把运行链接和两份 SHA 写入独立审阅记录。合并前重新比对，任一提交变化、运行缺失、无法核对或检查失败都应停止。
+
+此复核仅用 `contents: read`，匿名取回公开 Git 对象，只检出受信基线，不安装依赖、不执行投稿内容，不写回分支。比较两棵完整树，只接受新增普通包文件与逐字节匹配的索引，不接受维护类变更。检查不证明作者身份、授权、内容无害或独立批准。
+
+也可在全新、干净的上游 `main` 检出中用 Node.js 24 交叉核对。以下 Bash 示例针对投稿 #1；将 `reviewed` 改成本次亲自核对的完整提交号，不能拿工具自动发现的提交代替人工核对：
+
+```bash
+set -euo pipefail
+pr=1
+reviewed=f88454eec866061438a1c4b63032aa149908ea6e
+git fetch --no-tags origin refs/heads/main
+base=$(git rev-parse FETCH_HEAD)
+test "$(git rev-parse HEAD)" = "$base"
+test -z "$(git status --porcelain)"
+git fetch --no-tags origin "refs/pull/$pr/head"
+test "$(git rev-parse FETCH_HEAD)" = "$reviewed"
+node scripts/registry.ts check-pr "$base" "$reviewed"
+```
