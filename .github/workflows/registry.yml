@@ -55,8 +55,11 @@ jobs:
           git fetch --quiet --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           # Workflow maintenance is a separate review type. It must not change packages or the index.
-          if [[ "$EVENT" == pull_request ]] && git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- packages registry.json; then
-            git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- . ':!.github/workflows/registry.yml' ':!REVIEW.md'
+          if [[ "$EVENT" == pull_request ]] && git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- packages; then
+            # Tool/schema maintenance PRs have no package additions. They must update REVIEW.md and
+            # stay within the explicitly reviewed maintenance surface; base checks still run.
+            ! git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- REVIEW.md
+            git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- . ':!.github/workflows/registry.yml' ':!REVIEW.md' ':!scripts/**' ':!tests/**' ':!README.md' ':!CONTRIBUTING.md' ':!registry.json'
             node scripts/registry.ts check
             node --test tests/*.spec.ts
           else

@@ -15,8 +15,13 @@
    git diff -- registry.json
    ```
 
-   只提交新增 ZIP 与生成的 `registry.json`，不要手改索引、附带解压目录、修改脚本或提交系统隐藏文件。核对新增条目的摘要和字节数。若 `main` 先收录了别的投稿，同步最新基线并重新生成，不要丢失别人的条目。
+   只提交新增包文件（Agent/Skill ZIP 或插件清单 JSON）与生成的 `registry.json`，不要手改索引、附带解压目录、修改脚本或提交系统隐藏文件。核对新增条目的摘要和字节数。若 `main` 先收录了别的投稿，同步最新基线并重新生成，不要丢失别人的条目。
 5. **发起面向 `main` 的 PR。** 按模板列出用途、权限、测试、依赖和授权。等待独立维护者逐项核查；不能自批或自行合并。检查失败时修复源智能体、重新导出并生成索引。合入前任何内容变化都要重新审阅。合入后更正用新版本；安全事件按 [SECURITY.md](SECURITY.md) 处理。
+
+## Skill 与插件投稿
+
+- **Skill**：在科研工作台「科研能力库 → 科研能力市场 → 上传 / 投稿」选择 `SKILL.md`，填写发布者、版本和许可证，先预览密钥与正文，再下载 `skill.werden-skill.zip`。投稿路径为 `packages/<publisher>/<slug>/<version>/skill.werden-skill.zip`，清单 schema 为 `werden-skill.v1`，只包含 `manifest.json` 与 `skills/<id>/SKILL.md`。frontmatter 必须声明相同的 `name` 与 `description`。
+- **插件**：插件是可在 DSH 宿主管理的可执行扩展，不能打包进智能体 ZIP。市场只接收 `werden-plugin.v1` 元数据清单，投稿路径为 `packages/<publisher>/<slug>/<version>/plugin.werden-plugin.json`；其中必须声明 `source`（npm 包或 GitHub 仓库）、`compatibility.dsh`、权限与许可证。插件安装和启用必须走 DSH 宿主插件管理和用户审批；本仓库不会执行或托管插件代码。
 
 ## 包格式
 

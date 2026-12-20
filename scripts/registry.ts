@@ -19,7 +19,7 @@ function render(paths: string[], load: (path: string) => Buffer) {
     seen.add(key)
     return inspectPackage(path, load(path))
   })
-  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, items }, null, 2) + '\n')
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 2, items }, null, 2) + '\n')
   ensure(bytes.length <= MAX_INDEX, 'INDEX_TOO_LARGE')
   return bytes
 }
