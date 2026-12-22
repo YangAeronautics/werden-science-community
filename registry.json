@@ -2,6 +2,18 @@
   "schemaVersion": 2,
   "items": [
     {
+      "kind": "agent",
+      "id": "community/yangaeronautics/medical-cohort-lead",
+      "version": "1.1.0",
+      "name": "医学老年公共队列科研旗舰包 · 智能体团队",
+      "description": "医学老年公共队列研究智能体团队：总控、构想、MVP 分层试跑、正式统计与独立只读质量审计；含方法学 Skill 说明。社区轻量包不包含数据集、CLI 与 Python 脚本。",
+      "license": "MIT",
+      "publisher": "Werden Science",
+      "sha256": "de2cfd2b5cc1d6f4e3afa6c313dc91467515ec870d0c4cffa37f0ee3424b9778",
+      "bytes": 58036,
+      "path": "packages/yangaeronautics/medical-cohort-lead/1.1.0/agent.werden-agent.zip"
+    },
+    {
       "kind": "skill",
       "id": "community/yangaeronautics/public-evidence-check",
       "version": "1.0.0",
@@ -12,6 +24,18 @@
       "sha256": "abca5a1cc8fc1900602dffc25d6e1f0f3d7141664fda6f1da45f3a63fd59256e",
       "bytes": 1264,
       "path": "packages/yangaeronautics/public-evidence-check/1.0.0/skill.werden-skill.zip"
+    },
+    {
+      "kind": "agent",
+      "id": "community/yangaeronautics/tcm-study-lead",
+      "version": "1.0.0",
+      "name": "中医临床辨证队列科研样板包 · 智能体团队",
+      "description": "中医临床辨证队列研究智能体团队：总控、辨证疗效统计员与独立只读审计员；含证候统计方法学 Skill 说明。社区轻量包不包含数据集、CLI 与 Python 脚本。",
+      "license": "MIT",
+      "publisher": "Werden Science",
+      "sha256": "346bf478c671fb34a45f11a00252ea24c260de433badb8953b2b3f59de6b3ec0",
+      "bytes": 13803,
+      "path": "packages/yangaeronautics/tcm-study-lead/1.0.0/agent.werden-agent.zip"
     },
     {
       "kind": "agent",
