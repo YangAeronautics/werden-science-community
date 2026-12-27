@@ -18,7 +18,7 @@
 
 - **Skill**：确认 frontmatter、正文、许可证与作者可公开性；不包含凭据、私有路径或可执行脚本。确认导入只写入用户科研根目录的私有 Skill 区，不修改随包技能锁。
 - **智能体**：核对入口、直接子成员、系统指令、权限收紧、依赖和冲突处理；导入必须经过一次性预览票据和人工勾选。
-- **插件**：只接受 `werden-plugin.v1` 元数据清单，核对来源 URL、兼容区间、权限声明，不得把插件代码或二进制文件提交到本仓库。安装由 DSH 宿主插件管理器和用户审批负责。
+- **插件**：接受 `werden-plugin.v1` 与钉扎的 `werden-plugin.v2` JSON 清单。v1 继续可读，核对来源 URL、兼容区间、权限声明。v2 另核 `runtime` 为 `dsh-bundle`、`install.packageName`、钉扎 `install.spec`（npm 精确版本，或 GitHub 来源仓库的 40 位 commit）、`tools`，以及空的 `setup.credentials` 与 `permissions.credentials`。不得把插件代码、二进制或脚本提交到本仓库。安装由 DSH 宿主插件管理器和用户审批负责。
 
 ## 独立审阅人逐项核对
 

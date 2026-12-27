@@ -21,7 +21,7 @@
 ## Skill 与插件投稿
 
 - **Skill**：在科研工作台「科研能力库 → 科研能力市场 → 上传 / 投稿」选择 `SKILL.md`，填写发布者、版本和许可证，先预览密钥与正文，再下载 `skill.werden-skill.zip`。投稿路径为 `packages/<publisher>/<slug>/<version>/skill.werden-skill.zip`，清单 schema 为 `werden-skill.v1`，只包含 `manifest.json` 与 `skills/<id>/SKILL.md`。frontmatter 必须声明相同的 `name` 与 `description`。
-- **插件**：插件是可在 DSH 宿主管理的可执行扩展，不能打包进智能体 ZIP。市场只接收 `werden-plugin.v1` 元数据清单，投稿路径为 `packages/<publisher>/<slug>/<version>/plugin.werden-plugin.json`；其中必须声明 `source`（npm 包或 GitHub 仓库）、`compatibility.dsh`、权限与许可证。插件安装和启用必须走 DSH 宿主插件管理和用户审批；本仓库不会执行或托管插件代码。
+- **插件**：插件是可在 DSH 宿主管理的可执行扩展，不能打包进智能体 ZIP，也不能把插件代码、二进制或脚本提交进本仓库。投稿路径为 `packages/<publisher>/<slug>/<version>/plugin.werden-plugin.json`，清单不超过 32 KiB。`werden-plugin.v1` 仍可收录，供客户端展示；其中必须声明 `source`（npm 包或 GitHub 仓库）、`compatibility.dsh`、权限与许可证。可安装投稿使用 `werden-plugin.v2`：在 v1 字段上增加 `runtime`（第一期只接受 `dsh-bundle`）、`install.packageName`、钉扎的 `install.spec`、探测用 `tools`，以及空的 `setup.credentials`。npm 源的 `install.spec` 必须是与清单版本相同的精确版本；GitHub 源必须钉扎来源仓库的 40 位 commit，禁止 tag 或 branch。`source` 只给用户查看 HTTPS 页面，真正安装只信 `install.spec`。第一期 v2 的 `permissions.credentials` 必须为空。插件安装和启用必须走 DSH 宿主插件管理和用户审批；本仓库不会执行或托管插件代码。
 
 ## 包格式
 
