@@ -111,3 +111,29 @@ test('accepts validated skill and metadata-only plugin packages', () => {
   assert.throws(() => inspectPackage(pluginPath, Buffer.from(JSON.stringify({...plugin, description:'token=sk-test-12345678901234567890'}))), (e: unknown) => e instanceof RegistryError && e.code === 'SECRET_FOUND')
   assert.throws(() => inspectPackage(skillPath, makeZip([['manifest.json', Buffer.from(JSON.stringify(manifest))], ['skills/evidence-check/SKILL.md', Buffer.from(content.replace('Read only', 'Bearer abcdefghijklmnop'))]])), (e: unknown) => e instanceof RegistryError && ['ARTIFACT_MISMATCH', 'SECRET_FOUND'].includes(e.code))
 })
+test('accepts pinned werden-plugin.v2 manifests and keeps v1 readable', () => {
+  const pluginV1 = {schemaVersion:'werden-plugin.v1',id:'community/example/exporter',name:'Exporter',version:'1.0.0',publisher:{id:'example',displayName:'Example'},license:'MIT',description:'Export plugin metadata',compatibility:{dsh:'>=0.2.2-rc.5 <0.3.0-0'},source:{type:'npm',package:'@example/exporter',url:'https://www.npmjs.com/package/@example/exporter'},permissions:{network:'none',subprocess:false,credentials:[]},provenance:{source:'local'}}
+  const pluginPath = 'packages/example/exporter/1.0.0/plugin.werden-plugin.json'
+  assert.equal(inspectPackage(pluginPath, Buffer.from(JSON.stringify(pluginV1))).kind, 'plugin')
+  const pluginV2 = {schemaVersion:'werden-plugin.v2',id:'community/example/exporter',name:'Exporter',version:'1.0.0',publisher:{id:'example',displayName:'Example'},license:'MIT',description:'Pinned exporter bundle',compatibility:{dsh:'>=0.3.0-rc.1 <0.4.0-0'},source:{type:'npm',package:'@example/exporter',url:'https://www.npmjs.com/package/@example/exporter'},permissions:{network:'none',subprocess:false,credentials:[]},provenance:{source:'local'},runtime:'dsh-bundle',install:{packageName:'@example/exporter',spec:'@example/exporter@1.0.0'},tools:['export_run'],setup:{credentials:[]}}
+  assert.equal(inspectPackage(pluginPath, Buffer.from(JSON.stringify(pluginV2))).kind, 'plugin')
+  const pluginV2Git = {...pluginV2, source:{type:'github',repository:'example/exporter',url:'https://github.com/example/exporter'}, install:{packageName:'@example/exporter',spec:'github:example/exporter#0123456789abcdef0123456789abcdef01234567'}}
+  assert.equal(inspectPackage(pluginPath, Buffer.from(JSON.stringify(pluginV2Git))).kind, 'plugin')
+  assert.equal(inspectPackage(pluginPath, Buffer.from(JSON.stringify({...pluginV2Git, install:{packageName:'@example/exporter',spec:'git+https://github.com/example/exporter.git#0123456789abcdef0123456789abcdef01234567'}}))).kind, 'plugin')
+  const reject = (value: unknown, code: string) => assert.throws(() => inspectPackage(pluginPath, Buffer.from(JSON.stringify(value))), (e: unknown) => e instanceof RegistryError && e.code === code)
+  reject({...pluginV2, install:{packageName:'@example/exporter',spec:'@example/exporter@^1.0.0'}}, 'INVALID_PLUGIN_INSTALL')
+  reject({...pluginV2, install:{packageName:'@example/exporter',spec:'@example/exporter'}}, 'INVALID_PLUGIN_INSTALL')
+  reject({...pluginV2Git, install:{packageName:'@example/exporter',spec:'github:example/exporter'}}, 'INVALID_PLUGIN_INSTALL')
+  reject({...pluginV2Git, install:{packageName:'@example/exporter',spec:'github:example/exporter#main'}}, 'INVALID_PLUGIN_INSTALL')
+  reject({...pluginV2Git, install:{packageName:'@example/exporter',spec:'github:example/exporter#v1.0.0'}}, 'INVALID_PLUGIN_INSTALL')
+  reject({...pluginV2Git, install:{packageName:'@example/exporter',spec:'github:other/exporter#0123456789abcdef0123456789abcdef01234567'}}, 'INVALID_PLUGIN_INSTALL')
+  reject({...pluginV2Git, install:{packageName:'@example/exporter',spec:'https://github.com/example/exporter/archive/0123456789abcdef0123456789abcdef01234567.tar.gz#0123456789abcdef0123456789abcdef01234567'}}, 'INVALID_PLUGIN_INSTALL')
+  reject({...pluginV2, runtime:'mcp'}, 'INVALID_PLUGIN_MANIFEST')
+  reject({...pluginV2, setup:{credentials:['API_KEY']}}, 'INVALID_PLUGIN_MANIFEST')
+  reject({...pluginV2, permissions:{network:'none',subprocess:false,credentials:['API_KEY']}}, 'INVALID_PLUGIN_MANIFEST')
+  reject({...pluginV2, schemaVersion:'werden-plugin.v3'}, 'INVALID_PLUGIN_MANIFEST')
+  reject({...pluginV2, description:'token=sk-test-12345678901234567890'}, 'SECRET_FOUND')
+  reject({...pluginV1, runtime:'dsh-bundle'}, 'INVALID_FIELDS')
+  assert.equal(packagePath('packages/example/exporter/1.0.0/plugin.js'), false)
+  assert.throws(() => inspectPackage(pluginPath, Buffer.alloc(32 * 1024 + 1)), (e: unknown) => e instanceof RegistryError && e.code === 'ARCHIVE_TOO_LARGE')
+})

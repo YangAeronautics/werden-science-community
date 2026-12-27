@@ -251,25 +251,79 @@ function https(value: unknown) {
   const authority = value.slice('https://'.length).split('/')[0] ?? ''
   ensure(parsed.protocol === 'https:' && !parsed.username && !parsed.password && !!parsed.hostname && !authority.includes('@') && !value.includes(' '), 'INVALID_SOURCE_URL')
 }
+const npmName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
+const commit = /^[a-f0-9]{40}$/
+const toolName = /^[A-Za-z][A-Za-z0-9_]*$/
+function githubRepoFromGitSpec(base: string) {
+  if (base.startsWith('github:')) {
+    const repo = base.slice('github:'.length)
+    return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) ? repo : undefined
+  }
+  if (!base.startsWith('git+https://github.com/')) return undefined
+  const repo = base.slice('git+https://github.com/'.length).replace(/\.git$/, '')
+  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) ? repo : undefined
+}
+function pluginSource(source: unknown): asserts source is Fields {
+  object(source)
+  if (source.type === 'npm') {
+    shape(source, 'type package url')
+    ensure(typeof source.package === 'string' && npmName.test(source.package), 'INVALID_PLUGIN_SOURCE')
+    https(source.url)
+  } else if (source.type === 'github') {
+    shape(source, 'type repository url')
+    ensure(typeof source.repository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(source.repository), 'INVALID_PLUGIN_SOURCE')
+    https(source.url)
+  } else throw new RegistryError('INVALID_PLUGIN_SOURCE')
+}
+function pinnedInstall(spec: unknown, packageName: string, source: Fields, version: string) {
+  ensure(typeof spec === 'string' && spec.length > 0 && spec.length <= 512 && !/\s/.test(spec) &&
+    !/[;&|`$<>]/.test(spec) && !spec.includes('..') && !/^(?:file|link|portal):/i.test(spec), 'INVALID_PLUGIN_INSTALL')
+  if (source.type === 'npm') {
+    const prefix = `${packageName}@`
+    ensure(spec.startsWith(prefix) && semver.test(spec.slice(prefix.length)) && spec.slice(prefix.length) === version, 'INVALID_PLUGIN_INSTALL')
+    return
+  }
+  const hash = spec.lastIndexOf('#')
+  ensure(hash >= 0, 'INVALID_PLUGIN_INSTALL')
+  ensure(commit.test(spec.slice(hash + 1)), 'INVALID_PLUGIN_INSTALL')
+  const repo = githubRepoFromGitSpec(spec.slice(0, hash))
+  ensure(typeof source.repository === 'string' && !!repo && repo.toLowerCase() === source.repository.toLowerCase(), 'INVALID_PLUGIN_INSTALL')
+}
 function inspectPlugin(path: string, data: Buffer) {
   const { publisher, slug, version } = location(path)
   const m = parse(data)
-  shape(m, 'schemaVersion id name version publisher license description compatibility source permissions provenance')
+  object(m)
+  const schema = m.schemaVersion
+  ensure(schema === 'werden-plugin.v1' || schema === 'werden-plugin.v2', 'INVALID_PLUGIN_MANIFEST')
+  switch (schema) {
+    case 'werden-plugin.v1':
+      shape(m, 'schemaVersion id name version publisher license description compatibility source permissions provenance')
+      break
+    case 'werden-plugin.v2':
+      shape(m, 'schemaVersion id name version publisher license description compatibility source permissions provenance runtime install tools setup')
+      break
+    default: {
+      const exhaustive: never = schema
+      throw new RegistryError('INVALID_PLUGIN_MANIFEST', exhaustive)
+    }
+  }
   shape(m.publisher, 'id displayName'); shape(m.compatibility, 'dsh'); shape(m.permissions, 'network subprocess credentials'); shape(m.provenance, 'source')
-  ensure(m.schemaVersion === 'werden-plugin.v1' && m.id === `community/${publisher}/${slug}` && m.publisher.id === publisher && m.version === version, 'INVALID_PLUGIN_MANIFEST')
+  ensure(m.id === `community/${publisher}/${slug}` && m.publisher.id === publisher && m.version === version, 'INVALID_PLUGIN_MANIFEST')
   ensure(safeId(publisher) && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(publisher) && typeof m.license === 'string' && licenses.includes(m.license), 'INVALID_PLUGIN_MANIFEST')
   label(m.name, 256); label(m.description, 4096); label(m.publisher.displayName, 160); label(m.compatibility.dsh, 128)
   ensure(m.provenance.source === 'local' && Array.isArray(m.permissions.credentials) && m.permissions.credentials.every(v => typeof v === 'string' && v.length <= 96) &&
     ['none','allowlist','unrestricted'].includes(m.permissions.network) && typeof m.permissions.subprocess === 'boolean', 'INVALID_PLUGIN_MANIFEST')
-  if (m.source?.type === 'npm') {
-    shape(m.source, 'type package url')
-    ensure(typeof m.source.package === 'string' && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(m.source.package), 'INVALID_PLUGIN_SOURCE')
-    https(m.source.url)
-  } else if (m.source?.type === 'github') {
-    shape(m.source, 'type repository url')
-    ensure(typeof m.source.repository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(m.source.repository), 'INVALID_PLUGIN_SOURCE')
-    https(m.source.url)
-  } else throw new RegistryError('INVALID_PLUGIN_SOURCE')
+  pluginSource(m.source)
+  if (schema === 'werden-plugin.v2') {
+    shape(m.install, 'packageName spec'); shape(m.setup, 'credentials')
+    ensure(m.runtime === 'dsh-bundle', 'INVALID_PLUGIN_MANIFEST')
+    ensure(typeof m.install.packageName === 'string' && m.install.packageName.length <= 128 && npmName.test(m.install.packageName), 'INVALID_PLUGIN_MANIFEST')
+    if (m.source.type === 'npm') ensure(m.install.packageName === m.source.package, 'INVALID_PLUGIN_INSTALL')
+    pinnedInstall(m.install.spec, m.install.packageName, m.source, version)
+    ensure(Array.isArray(m.tools) && m.tools.length <= 64 && m.tools.every(item => typeof item === 'string' && item.length <= 64 && toolName.test(item)) &&
+      new Set(m.tools).size === m.tools.length, 'INVALID_PLUGIN_MANIFEST')
+    ensure(Array.isArray(m.setup.credentials) && m.setup.credentials.length === 0 && m.permissions.credentials.length === 0, 'INVALID_PLUGIN_MANIFEST')
+  }
   return { kind: 'plugin', id: m.id, version, name: m.name, description: m.description, license: m.license,
     publisher: m.publisher.displayName, sha256: sha256(data), bytes: data.length, path }
 }
